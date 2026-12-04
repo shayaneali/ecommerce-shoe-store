@@ -119,7 +119,18 @@
     .cart-qty-btn:hover { border-color: var(--primary); color: var(--primary); }
     .cart-qty-num { min-width: 20px; text-align: center; font-weight: 700; }
     .cart-empty { color: var(--text-muted); text-align: center; padding: 2rem 0; }
-    .cart-panel-footer { padding: 1rem 1.25rem; border-top: 1px solid #e5e7eb; font-size: 1.05rem; display: flex; justify-content: space-between; }
+    .cart-panel-footer { padding: 1rem 1.25rem; border-top: 1px solid #e5e7eb; font-size: 1.05rem; display: flex; flex-direction: column; gap: 0.3rem; }
+    .cart-total-row { display: flex; justify-content: space-between; }
+    .cart-discount-row { color: #198754; }
+    /* Discount code: input + Apply button above the totals, with a
+       discount line and an invalid-code message when the code is wrong */
+    .cart-discount { padding: 0.75rem 1.25rem 0; display: flex; gap: 8px; }
+    .cart-discount-input { flex: 1; min-width: 0; border: 1px solid #d1d5db; border-radius: 6px; padding: 0.4rem 0.6rem; font-size: 0.95rem; text-transform: uppercase; }
+    .cart-discount-apply { border: none; border-radius: 6px; background: var(--primary); color: #fff; padding: 0.4rem 0.9rem; font-size: 0.95rem; cursor: pointer; white-space: nowrap; }
+    .cart-discount-apply:hover { opacity: 0.9; }
+    .cart-discount-msg { margin: 0; padding: 0.4rem 1.25rem 0.75rem; font-size: 0.85rem; min-height: 1.2em; }
+    .cart-discount-msg.error { color: #dc3545; }
+    .cart-discount-msg.success { color: #198754; }
 
     /* Back-to-top button: fixed bottom-right, hidden until the user scrolls down */
     .back-to-top { position: fixed; right: 24px; bottom: 24px; width: 48px; height: 48px; border-radius: 50%; border: none; background: var(--primary); color: white; font-size: 1.4rem; line-height: 1; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,0.25); opacity: 0; visibility: hidden; transition: opacity 0.3s, visibility 0.3s; z-index: 1000; }
@@ -341,7 +352,16 @@
 <aside id="cartPanel" class="cart-panel" aria-hidden="true" aria-label="Shopping cart">
   <div class="cart-panel-header"><strong>Your Cart</strong><button type="button" id="cartClose" class="cart-close" aria-label="Close cart">✕</button></div>
   <div id="cartItems" class="cart-items"></div>
-  <div class="cart-panel-footer"><span>Total</span><strong id="cartPanelTotal">Rs. 0</strong></div>
+  <div class="cart-discount">
+    <input type="text" id="discountCode" class="cart-discount-input" placeholder="Discount code" aria-label="Discount code" maxlength="20">
+    <button type="button" id="discountApply" class="cart-discount-apply">Apply</button>
+  </div>
+  <p id="discountMsg" class="cart-discount-msg" role="status" aria-live="polite"></p>
+  <div class="cart-panel-footer">
+    <div class="cart-total-row"><span>Subtotal</span><strong id="cartSubtotal">Rs. 0</strong></div>
+    <div class="cart-total-row cart-discount-row" id="discountRow" hidden><span>Discount (SAVE10 −10%)</span><strong id="cartDiscount">−Rs. 0</strong></div>
+    <div class="cart-total-row"><span>Total</span><strong id="cartPanelTotal">Rs. 0</strong></div>
+  </div>
 </aside>
 
 <!-- Quick-view modal: opened from a product image or its Quick View button -->
@@ -409,6 +429,13 @@
   cartItems.forEach(item => { if (!item.qty || item.qty < 1) item.qty = 1; });
   let cartCount = cartItems.length > 0 ? cartItems.reduce((sum, item) => sum + (item.qty || 1), 0) : (Number(localStorage.getItem(CART_KEY)) || 0);
   let cartTotal = cartItems.length > 0 ? cartItems.reduce((sum, item) => sum + (Number(item.price) || 0) * (item.qty || 1), 0) : (Number(localStorage.getItem(CART_TOTAL_KEY)) || 0);
+  // Discount code: SAVE10 takes 10% off the cart total. The applied code
+  // is kept in localStorage with the cart, so it survives a reload.
+  const DISCOUNT_CODE = 'SAVE10';
+  const DISCOUNT_RATE = 0.10;
+  const DISCOUNT_KEY = 'olla_discount_code';
+  let discountApplied = localStorage.getItem(DISCOUNT_KEY) === DISCOUNT_CODE;
+  function discountAmount() { return discountApplied ? Math.round(cartTotal * DISCOUNT_RATE) : 0; }
   function recalcCart() {
     cartCount = cartItems.reduce((sum, item) => sum + (item.qty || 1), 0);
     cartTotal = cartItems.reduce((sum, item) => sum + (Number(item.price) || 0) * (item.qty || 1), 0);
@@ -418,6 +445,12 @@
   const cartPanel = document.getElementById('cartPanel');
   const cartItemsEl = document.getElementById('cartItems');
   const cartPanelTotal = document.getElementById('cartPanelTotal');
+  const cartSubtotal = document.getElementById('cartSubtotal');
+  const discountRow = document.getElementById('discountRow');
+  const cartDiscount = document.getElementById('cartDiscount');
+  const discountInput = document.getElementById('discountCode');
+  const discountApplyBtn = document.getElementById('discountApply');
+  const discountMsg = document.getElementById('discountMsg');
   const cartToggle = document.getElementById('cartToggle');
   function saveCart() {
     localStorage.setItem(CART_KEY, cartCount);
@@ -426,8 +459,17 @@
   }
   function renderCart() {
     if (badge) badge.textContent = cartCount;
-    if (totalBadge) totalBadge.textContent = 'Rs. ' + cartTotal.toLocaleString('en-US');
-    if (cartPanelTotal) cartPanelTotal.textContent = 'Rs. ' + cartTotal.toLocaleString('en-US');
+    // Totals: subtotal is the raw cart value, the discount line shows the
+    // SAVE10 saving when applied, and the total (and navbar badge) is
+    // what is actually payable after the discount.
+    const payable = cartTotal - discountAmount();
+    if (totalBadge) totalBadge.textContent = 'Rs. ' + payable.toLocaleString('en-US');
+    if (cartSubtotal) cartSubtotal.textContent = 'Rs. ' + cartTotal.toLocaleString('en-US');
+    if (discountRow) discountRow.hidden = !discountApplied;
+    if (cartDiscount) cartDiscount.textContent = '−Rs. ' + discountAmount().toLocaleString('en-US');
+    if (cartPanelTotal) cartPanelTotal.textContent = 'Rs. ' + payable.toLocaleString('en-US');
+    if (discountApplyBtn) discountApplyBtn.textContent = discountApplied ? 'Remove' : 'Apply';
+    if (discountInput) discountInput.disabled = discountApplied;
     if (cartItemsEl) {
       cartItemsEl.innerHTML = '';
       if (cartItems.length === 0) {
@@ -501,6 +543,36 @@
   if (cartToggle) cartToggle.addEventListener('click', () => setCartPanel(!cartPanel.classList.contains('open')));
   const cartCloseBtn = document.getElementById('cartClose');
   if (cartCloseBtn) cartCloseBtn.addEventListener('click', () => setCartPanel(false));
+  // Discount code: SAVE10 applies 10% off and shows the discount line;
+  // any other code shows an invalid-code message and leaves the total
+  // unchanged. The button removes the code once it is applied.
+  function showDiscountMsg(text, kind) {
+    if (!discountMsg) return;
+    discountMsg.textContent = text;
+    discountMsg.className = 'cart-discount-msg' + (kind ? ' ' + kind : '');
+  }
+  function onDiscountApply() {
+    if (discountApplied) {
+      discountApplied = false;
+      localStorage.removeItem(DISCOUNT_KEY);
+      if (discountInput) discountInput.value = '';
+      showDiscountMsg('Discount code removed.', '');
+      renderCart();
+      return;
+    }
+    const code = (discountInput ? discountInput.value : '').trim().toUpperCase();
+    if (code === DISCOUNT_CODE) {
+      discountApplied = true;
+      localStorage.setItem(DISCOUNT_KEY, DISCOUNT_CODE);
+      showDiscountMsg('SAVE10 applied — 10% off your total.', 'success');
+    } else {
+      showDiscountMsg('Invalid discount code. Please check the code and try again.', 'error');
+    }
+    renderCart();
+  }
+  if (discountApplyBtn) discountApplyBtn.addEventListener('click', onDiscountApply);
+  if (discountInput) discountInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); onDiscountApply(); } });
+  if (discountApplied) showDiscountMsg('SAVE10 applied — 10% off your total.', 'success');
   // Shared add-to-cart step used by both Buy Now and the quick-view modal:
   // adding a product already in the cart raises its quantity instead of
   // adding a duplicate row.
