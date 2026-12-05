@@ -131,6 +131,27 @@
     .cart-discount-msg { margin: 0; padding: 0.4rem 1.25rem 0.75rem; font-size: 0.85rem; min-height: 1.2em; }
     .cart-discount-msg.error { color: #dc3545; }
     .cart-discount-msg.success { color: #198754; }
+    /* Checkout: button in the cart footer, and the summary + form view
+       that replaces the cart list inside the panel */
+    .checkout-btn { width: 100%; border: none; border-radius: 6px; background: var(--primary); color: #fff; padding: 0.6rem; font-size: 1rem; font-weight: 700; cursor: pointer; margin-top: 0.6rem; }
+    .checkout-btn:hover { opacity: 0.9; }
+    .checkout-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .checkout-view { flex-grow: 1; overflow-y: auto; padding: 0.5rem 1.25rem 1rem; }
+    .checkout-view h5 { margin: 0.5rem 0 0.25rem; }
+    .checkout-summary-row { display: flex; justify-content: space-between; gap: 10px; padding: 0.4rem 0; border-bottom: 1px solid #f0f0f0; font-size: 0.95rem; }
+    .checkout-summary-row span:first-child { font-weight: 600; }
+    .checkout-field { display: flex; flex-direction: column; gap: 4px; margin-top: 0.75rem; }
+    .checkout-field label { font-size: 0.9rem; font-weight: 600; }
+    .checkout-field input, .checkout-field textarea { border: 1px solid #d1d5db; border-radius: 6px; padding: 0.45rem 0.6rem; font-size: 0.95rem; font-family: inherit; }
+    .checkout-field input.invalid, .checkout-field textarea.invalid { border-color: #dc3545; }
+    .checkout-error { color: #dc3545; font-size: 0.85rem; min-height: 1.2em; margin: 0.5rem 0 0; }
+    .checkout-actions { display: flex; gap: 8px; margin-top: 0.75rem; }
+    .checkout-place { flex: 1; border: none; border-radius: 6px; background: var(--primary); color: #fff; padding: 0.55rem; font-size: 0.95rem; font-weight: 700; cursor: pointer; }
+    .checkout-place:hover { opacity: 0.9; }
+    .checkout-back { border: 1px solid #d1d5db; border-radius: 6px; background: white; padding: 0.55rem 0.9rem; font-size: 0.95rem; cursor: pointer; }
+    .checkout-confirm { text-align: center; padding: 2rem 1.25rem; }
+    .checkout-confirm h5 { margin-bottom: 0.5rem; }
+    .checkout-confirm p { color: var(--text-muted); margin-bottom: 1rem; }
 
     /* Back-to-top button: fixed bottom-right, hidden until the user scrolls down */
     .back-to-top { position: fixed; right: 24px; bottom: 24px; width: 48px; height: 48px; border-radius: 50%; border: none; background: var(--primary); color: white; font-size: 1.4rem; line-height: 1; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,0.25); opacity: 0; visibility: hidden; transition: opacity 0.3s, visibility 0.3s; z-index: 1000; }
@@ -361,6 +382,35 @@
     <div class="cart-total-row"><span>Subtotal</span><strong id="cartSubtotal">Rs. 0</strong></div>
     <div class="cart-total-row cart-discount-row" id="discountRow" hidden><span>Discount (SAVE10 −10%)</span><strong id="cartDiscount">−Rs. 0</strong></div>
     <div class="cart-total-row"><span>Total</span><strong id="cartPanelTotal">Rs. 0</strong></div>
+    <button type="button" id="checkoutBtn" class="checkout-btn">Checkout</button>
+  </div>
+
+  <!-- Checkout summary step: order summary + name/address form, shown
+       in place of the cart list; confirmation replaces it on success -->
+  <div id="checkoutView" class="checkout-view" hidden>
+    <h5>Order Summary</h5>
+    <div id="checkoutSummary"></div>
+    <div class="cart-total-row"><span>Subtotal</span><strong id="checkoutSubtotal">Rs. 0</strong></div>
+    <div class="cart-total-row cart-discount-row" id="checkoutDiscountRow" hidden><span>Discount (SAVE10 −10%)</span><strong id="checkoutDiscount">−Rs. 0</strong></div>
+    <div class="cart-total-row"><span>Total</span><strong id="checkoutTotal">Rs. 0</strong></div>
+    <div class="checkout-field">
+      <label for="checkoutName">Full name</label>
+      <input type="text" id="checkoutName" autocomplete="name" maxlength="100" placeholder="e.g. Shayan Ali">
+    </div>
+    <div class="checkout-field">
+      <label for="checkoutAddress">Delivery address</label>
+      <textarea id="checkoutAddress" rows="3" autocomplete="street-address" maxlength="300" placeholder="House, street, area, city"></textarea>
+    </div>
+    <p id="checkoutError" class="checkout-error" role="alert" aria-live="polite"></p>
+    <div class="checkout-actions">
+      <button type="button" id="checkoutBack" class="checkout-back">← Back to cart</button>
+      <button type="button" id="placeOrderBtn" class="checkout-place">Place Order</button>
+    </div>
+  </div>
+  <div id="checkoutConfirm" class="checkout-view checkout-confirm" hidden>
+    <h5>✓ Order placed!</h5>
+    <p id="confirmText"></p>
+    <button type="button" id="confirmContinue" class="checkout-place">Continue shopping</button>
   </div>
 </aside>
 
@@ -470,6 +520,14 @@
     if (cartPanelTotal) cartPanelTotal.textContent = 'Rs. ' + payable.toLocaleString('en-US');
     if (discountApplyBtn) discountApplyBtn.textContent = discountApplied ? 'Remove' : 'Apply';
     if (discountInput) discountInput.disabled = discountApplied;
+    // Checkout is only available with items in the cart; while the
+    // checkout view is open the summary follows cart changes, and an
+    // emptied cart drops back to the cart view.
+    if (checkoutBtn) checkoutBtn.disabled = cartItems.length === 0;
+    if (checkoutOpen) {
+      if (cartItems.length === 0) showCartView();
+      else renderCheckoutSummary();
+    }
     if (cartItemsEl) {
       cartItemsEl.innerHTML = '';
       if (cartItems.length === 0) {
@@ -573,6 +631,102 @@
   if (discountApplyBtn) discountApplyBtn.addEventListener('click', onDiscountApply);
   if (discountInput) discountInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); onDiscountApply(); } });
   if (discountApplied) showDiscountMsg('SAVE10 applied — 10% off your total.', 'success');
+  // Checkout summary step: the Checkout button opens an order summary
+  // (items, quantities, total) with a name/address form. The form is
+  // validated in the browser; placing the order shows a confirmation
+  // and empties the cart. No real payment is taken.
+  const checkoutBtn = document.getElementById('checkoutBtn');
+  const checkoutView = document.getElementById('checkoutView');
+  const checkoutSummary = document.getElementById('checkoutSummary');
+  const checkoutSubtotal = document.getElementById('checkoutSubtotal');
+  const checkoutDiscountRow = document.getElementById('checkoutDiscountRow');
+  const checkoutDiscount = document.getElementById('checkoutDiscount');
+  const checkoutTotal = document.getElementById('checkoutTotal');
+  const checkoutName = document.getElementById('checkoutName');
+  const checkoutAddress = document.getElementById('checkoutAddress');
+  const checkoutError = document.getElementById('checkoutError');
+  const checkoutBackBtn = document.getElementById('checkoutBack');
+  const placeOrderBtn = document.getElementById('placeOrderBtn');
+  const checkoutConfirm = document.getElementById('checkoutConfirm');
+  const confirmText = document.getElementById('confirmText');
+  const confirmContinueBtn = document.getElementById('confirmContinue');
+  const cartDiscountWrap = document.querySelector('.cart-discount');
+  const cartFooter = document.querySelector('.cart-panel-footer');
+  let checkoutOpen = false;
+  function renderCheckoutSummary() {
+    if (!checkoutSummary) return;
+    checkoutSummary.innerHTML = '';
+    cartItems.forEach(item => {
+      const row = document.createElement('div');
+      row.className = 'checkout-summary-row';
+      const name = document.createElement('span');
+      name.textContent = item.name + ' × ' + (item.qty || 1);
+      const line = document.createElement('span');
+      line.textContent = 'Rs. ' + ((Number(item.price) || 0) * (item.qty || 1)).toLocaleString('en-US');
+      row.append(name, line);
+      checkoutSummary.appendChild(row);
+    });
+    const payable = cartTotal - discountAmount();
+    if (checkoutSubtotal) checkoutSubtotal.textContent = 'Rs. ' + cartTotal.toLocaleString('en-US');
+    if (checkoutDiscountRow) checkoutDiscountRow.hidden = !discountApplied;
+    if (checkoutDiscount) checkoutDiscount.textContent = '−Rs. ' + discountAmount().toLocaleString('en-US');
+    if (checkoutTotal) checkoutTotal.textContent = 'Rs. ' + payable.toLocaleString('en-US');
+  }
+  function setCheckoutVisible(showSummary, showConfirm) {
+    if (cartItemsEl) cartItemsEl.hidden = showSummary || showConfirm;
+    if (cartDiscountWrap) cartDiscountWrap.hidden = showSummary || showConfirm;
+    if (discountMsg) discountMsg.hidden = showSummary || showConfirm;
+    if (cartFooter) cartFooter.hidden = showSummary || showConfirm;
+    if (checkoutView) checkoutView.hidden = !showSummary;
+    if (checkoutConfirm) checkoutConfirm.hidden = !showConfirm;
+  }
+  function showCheckout() {
+    if (cartItems.length === 0) return;
+    checkoutOpen = true;
+    if (checkoutError) checkoutError.textContent = '';
+    renderCheckoutSummary();
+    setCheckoutVisible(true, false);
+    if (checkoutName) checkoutName.focus();
+  }
+  function showCartView() {
+    checkoutOpen = false;
+    if (checkoutError) checkoutError.textContent = '';
+    setCheckoutVisible(false, false);
+  }
+  function placeOrder() {
+    const name = (checkoutName ? checkoutName.value : '').trim();
+    const address = (checkoutAddress ? checkoutAddress.value : '').trim();
+    let error = '';
+    if (!name) error = 'Please enter your full name.';
+    else if (!address) error = 'Please enter your delivery address.';
+    else if (address.length < 10) error = 'Please enter a complete delivery address (house, street, area, city).';
+    if (checkoutName) checkoutName.classList.toggle('invalid', !name);
+    if (checkoutAddress) checkoutAddress.classList.toggle('invalid', !address || address.length < 10);
+    if (checkoutError) checkoutError.textContent = error;
+    if (error) return;
+    const payable = cartTotal - discountAmount();
+    checkoutOpen = false;
+    if (confirmText) confirmText.textContent =
+      'Thank you, ' + name + '! Your order of Rs. ' + payable.toLocaleString('en-US') +
+      ' has been placed. We will deliver it to the address you gave.';
+    setCheckoutVisible(false, true);
+    // The order is confirmed, so the cart is emptied (discount included).
+    cartItems = [];
+    discountApplied = false;
+    try { localStorage.removeItem(DISCOUNT_KEY); } catch (e) {}
+    if (checkoutName) checkoutName.value = '';
+    if (checkoutAddress) checkoutAddress.value = '';
+    recalcCart();
+    saveCart();
+    renderCart();
+  }
+  if (checkoutBtn) checkoutBtn.addEventListener('click', showCheckout);
+  if (checkoutBackBtn) checkoutBackBtn.addEventListener('click', showCartView);
+  if (placeOrderBtn) placeOrderBtn.addEventListener('click', placeOrder);
+  if (confirmContinueBtn) confirmContinueBtn.addEventListener('click', () => {
+    showCartView();
+    setCartPanel(false);
+  });
   // Shared add-to-cart step used by both Buy Now and the quick-view modal:
   // adding a product already in the cart raises its quantity instead of
   // adding a duplicate row.
