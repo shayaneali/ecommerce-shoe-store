@@ -136,6 +136,11 @@
     .checkout-btn { width: 100%; border: none; border-radius: 6px; background: var(--primary); color: #fff; padding: 0.6rem; font-size: 1rem; font-weight: 700; cursor: pointer; margin-top: 0.6rem; }
     .checkout-btn:hover { opacity: 0.9; }
     .checkout-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    /* Clear cart: outlined button in the cart footer; empties the cart
+       after a confirm, including any applied discount code. */
+    .clear-cart-btn { width: 100%; border: 1px solid #d1d5db; border-radius: 6px; background: white; color: #dc3545; padding: 0.55rem; font-size: 0.95rem; font-weight: 600; cursor: pointer; margin-top: 0.6rem; }
+    .clear-cart-btn:hover { border-color: #dc3545; background: #fdf2f2; }
+    .clear-cart-btn:disabled { opacity: 0.45; cursor: not-allowed; }
     .checkout-view { flex-grow: 1; overflow-y: auto; padding: 0.5rem 1.25rem 1rem; }
     .checkout-view h5 { margin: 0.5rem 0 0.25rem; }
     .checkout-summary-row { display: flex; justify-content: space-between; gap: 10px; padding: 0.4rem 0; border-bottom: 1px solid #f0f0f0; font-size: 0.95rem; }
@@ -383,6 +388,7 @@
     <div class="cart-total-row cart-discount-row" id="discountRow" hidden><span>Discount (SAVE10 −10%)</span><strong id="cartDiscount">−Rs. 0</strong></div>
     <div class="cart-total-row"><span>Total</span><strong id="cartPanelTotal">Rs. 0</strong></div>
     <button type="button" id="checkoutBtn" class="checkout-btn">Checkout</button>
+    <button type="button" id="clearCartBtn" class="clear-cart-btn">Clear cart</button>
   </div>
 
   <!-- Checkout summary step: order summary + name/address form, shown
@@ -524,6 +530,7 @@
     // checkout view is open the summary follows cart changes, and an
     // emptied cart drops back to the cart view.
     if (checkoutBtn) checkoutBtn.disabled = cartItems.length === 0;
+    if (clearCartBtn) clearCartBtn.disabled = cartItems.length === 0;
     if (checkoutOpen) {
       if (cartItems.length === 0) showCartView();
       else renderCheckoutSummary();
@@ -581,6 +588,21 @@
     saveCart();
     renderCart();
   }
+  // Clear cart: empties the whole cart after a confirm, clearing the
+  // applied discount code too; count, totals and localStorage update
+  // together, and an open checkout view drops back to the cart view.
+  function clearCart() {
+    if (cartItems.length === 0) return;
+    if (!window.confirm('Clear your cart? This removes all ' + cartCount + ' item' + (cartCount === 1 ? '' : 's') + ' from the cart.')) return;
+    cartItems = [];
+    discountApplied = false;
+    try { localStorage.removeItem(DISCOUNT_KEY); } catch (e) {}
+    if (discountInput) discountInput.value = '';
+    recalcCart();
+    saveCart();
+    showDiscountMsg('Cart cleared.', '');
+    renderCart();
+  }
   // Quantity + / −: raises or lowers an item's quantity, removing the row
   // when it reaches 0; count, totals and localStorage update together.
   function changeQty(index, delta) {
@@ -630,12 +652,14 @@
   }
   if (discountApplyBtn) discountApplyBtn.addEventListener('click', onDiscountApply);
   if (discountInput) discountInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); onDiscountApply(); } });
+  if (clearCartBtn) clearCartBtn.addEventListener('click', clearCart);
   if (discountApplied) showDiscountMsg('SAVE10 applied — 10% off your total.', 'success');
   // Checkout summary step: the Checkout button opens an order summary
   // (items, quantities, total) with a name/address form. The form is
   // validated in the browser; placing the order shows a confirmation
   // and empties the cart. No real payment is taken.
   const checkoutBtn = document.getElementById('checkoutBtn');
+  const clearCartBtn = document.getElementById('clearCartBtn');
   const checkoutView = document.getElementById('checkoutView');
   const checkoutSummary = document.getElementById('checkoutSummary');
   const checkoutSubtotal = document.getElementById('checkoutSubtotal');
