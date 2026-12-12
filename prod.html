@@ -190,6 +190,13 @@
     .footer-links a { color: rgba(255,255,255,0.75); text-decoration: none; font-size: 0.9rem; display: block; margin-bottom: 0.4rem; transition: color 0.2s; }
     .footer-links a:hover { color: white; }
     .footer-bottom { border-top: 1px solid rgba(255,255,255,0.2); margin-top: 1.5rem; padding-top: 1rem; text-align: center; font-size: 0.85rem; opacity: 0.75; }
+  
+    .size-select{width:100%;margin:.4rem 0;padding:.4rem;border:1px solid #d1d5db;border-radius:6px}
+    .ship-progress{margin:.6rem 1.25rem}.ship-bar{height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden}.ship-fill{height:100%;background:var(--primary);width:0;transition:width .3s}
+    .saved-later{margin:.6rem 1.25rem}.saved-row{display:flex;justify-content:space-between;gap:8px;padding:.35rem 0}
+    .cart-save-later{background:none;border:none;color:var(--primary);cursor:pointer;font-size:.85rem}
+    .gallery-thumbs{display:flex;gap:8px;padding:.6rem 1rem;overflow-x:auto}.gallery-thumbs img{width:64px;height:48px;object-fit:cover;border-radius:8px;cursor:pointer;border:2px solid transparent}.gallery-thumbs img.active{border-color:var(--primary)}
+    .quickview-img.zoomed{transform:scale(1.8);cursor:zoom-out}.quickview-img{cursor:zoom-in;transition:transform .25s}
   </style>
 </head>
 <body>
@@ -377,7 +384,9 @@
 
 <aside id="cartPanel" class="cart-panel" aria-hidden="true" aria-label="Shopping cart">
   <div class="cart-panel-header"><strong>Your Cart</strong><button type="button" id="cartClose" class="cart-close" aria-label="Close cart">✕</button></div>
+  <div class="ship-progress"><p id="shipMsg" style="margin:0 0 .35rem"></p><div class="ship-bar"><div id="shipFill" class="ship-fill"></div></div></div>
   <div id="cartItems" class="cart-items"></div>
+  <div class="saved-later" id="savedLater" hidden><strong>Saved for later</strong><div id="savedItems"></div></div>
   <div class="cart-discount">
     <input type="text" id="discountCode" class="cart-discount-input" placeholder="Discount code" aria-label="Discount code" maxlength="20">
     <button type="button" id="discountApply" class="cart-discount-apply">Apply</button>
@@ -386,7 +395,8 @@
   <div class="cart-panel-footer">
     <div class="cart-total-row"><span>Subtotal</span><strong id="cartSubtotal">Rs. 0</strong></div>
     <div class="cart-total-row cart-discount-row" id="discountRow" hidden><span>Discount (SAVE10 −10%)</span><strong id="cartDiscount">−Rs. 0</strong></div>
-    <div class="cart-total-row"><span>Total</span><strong id="cartPanelTotal">Rs. 0</strong></div>
+    <div class="cart-total-row"><span>Tax (5%)</span><strong id="cartTax">Rs. 0</strong></div>
+    <div class="cart-total-row"><span>Total (with tax)</span><strong id="cartPanelTotal">Rs. 0</strong></div>
     <button type="button" id="checkoutBtn" class="checkout-btn">Checkout</button>
     <button type="button" id="clearCartBtn" class="clear-cart-btn">Clear cart</button>
   </div>
@@ -398,7 +408,8 @@
     <div id="checkoutSummary"></div>
     <div class="cart-total-row"><span>Subtotal</span><strong id="checkoutSubtotal">Rs. 0</strong></div>
     <div class="cart-total-row cart-discount-row" id="checkoutDiscountRow" hidden><span>Discount (SAVE10 −10%)</span><strong id="checkoutDiscount">−Rs. 0</strong></div>
-    <div class="cart-total-row"><span>Total</span><strong id="checkoutTotal">Rs. 0</strong></div>
+    <div class="cart-total-row"><span>Tax (5%)</span><strong id="checkoutTax">Rs. 0</strong></div>
+    <div class="cart-total-row"><span>Total (with tax)</span><strong id="checkoutTotal">Rs. 0</strong></div>
     <div class="checkout-field">
       <label for="checkoutName">Full name</label>
       <input type="text" id="checkoutName" autocomplete="name" maxlength="100" placeholder="e.g. Shayan Ali">
@@ -424,7 +435,8 @@
 <div id="quickViewOverlay" class="quickview-overlay" aria-hidden="true">
   <div class="quickview-modal" role="dialog" aria-modal="true" aria-labelledby="quickViewName">
     <button type="button" id="quickViewClose" class="quickview-close" aria-label="Close quick view">✕</button>
-    <img id="quickViewImg" class="quickview-img" src="" alt="">
+    <img id="quickViewImg" class="quickview-img" src="" alt="" title="Click to zoom">
+    <div id="galleryThumbs" class="gallery-thumbs" aria-label="Product image gallery"></div>
     <div class="quickview-body">
       <h5 id="quickViewName"></h5>
       <p id="quickViewDesc" class="quickview-desc"></p>
@@ -492,6 +504,9 @@
   const DISCOUNT_KEY = 'olla_discount_code';
   let discountApplied = localStorage.getItem(DISCOUNT_KEY) === DISCOUNT_CODE;
   function discountAmount() { return discountApplied ? Math.round(cartTotal * DISCOUNT_RATE) : 0; }
+  const TAX_RATE = 0.05;
+  function taxAmount() { return Math.round((cartTotal - discountAmount()) * TAX_RATE); }
+  function payableWithTax() { return cartTotal - discountAmount() + taxAmount(); }
   function recalcCart() {
     cartCount = cartItems.reduce((sum, item) => sum + (item.qty || 1), 0);
     cartTotal = cartItems.reduce((sum, item) => sum + (Number(item.price) || 0) * (item.qty || 1), 0);
@@ -518,12 +533,14 @@
     // Totals: subtotal is the raw cart value, the discount line shows the
     // SAVE10 saving when applied, and the total (and navbar badge) is
     // what is actually payable after the discount.
-    const payable = cartTotal - discountAmount();
+    const payable = payableWithTax();
     if (totalBadge) totalBadge.textContent = 'Rs. ' + payable.toLocaleString('en-US');
     if (cartSubtotal) cartSubtotal.textContent = 'Rs. ' + cartTotal.toLocaleString('en-US');
     if (discountRow) discountRow.hidden = !discountApplied;
     if (cartDiscount) cartDiscount.textContent = '−Rs. ' + discountAmount().toLocaleString('en-US');
     if (cartPanelTotal) cartPanelTotal.textContent = 'Rs. ' + payable.toLocaleString('en-US');
+    const taxEl=document.getElementById('cartTax'); if(taxEl)taxEl.textContent='Rs. '+taxAmount().toLocaleString('en-US');
+    updateFreeShipping();
     if (discountApplyBtn) discountApplyBtn.textContent = discountApplied ? 'Remove' : 'Apply';
     if (discountInput) discountInput.disabled = discountApplied;
     // Checkout is only available with items in the cart; while the
@@ -575,7 +592,8 @@
         removeBtn.className = 'cart-remove';
         removeBtn.textContent = 'Remove';
         removeBtn.addEventListener('click', () => removeCartItem(index));
-        row.append(name, qtyWrap, price, removeBtn);
+        const saveBtn=document.createElement('button');saveBtn.type='button';saveBtn.className='cart-save-later';saveBtn.textContent='Save for later';saveBtn.addEventListener('click',()=>saveForLater(index));
+        row.append(name, qtyWrap, price, saveBtn, removeBtn);
         cartItemsEl.appendChild(row);
       });
     }
@@ -690,11 +708,12 @@
       row.append(name, line);
       checkoutSummary.appendChild(row);
     });
-    const payable = cartTotal - discountAmount();
+    const payable = payableWithTax();
     if (checkoutSubtotal) checkoutSubtotal.textContent = 'Rs. ' + cartTotal.toLocaleString('en-US');
     if (checkoutDiscountRow) checkoutDiscountRow.hidden = !discountApplied;
     if (checkoutDiscount) checkoutDiscount.textContent = '−Rs. ' + discountAmount().toLocaleString('en-US');
     if (checkoutTotal) checkoutTotal.textContent = 'Rs. ' + payable.toLocaleString('en-US');
+    const cTax=document.getElementById('checkoutTax'); if(cTax)cTax.textContent='Rs. '+taxAmount().toLocaleString('en-US');
   }
   function setCheckoutVisible(showSummary, showConfirm) {
     if (cartItemsEl) cartItemsEl.hidden = showSummary || showConfirm;
@@ -728,7 +747,7 @@
     if (checkoutAddress) checkoutAddress.classList.toggle('invalid', !address || address.length < 10);
     if (checkoutError) checkoutError.textContent = error;
     if (error) return;
-    const payable = cartTotal - discountAmount();
+    const payable = payableWithTax();
     checkoutOpen = false;
     if (confirmText) confirmText.textContent =
       'Thank you, ' + name + '! Your order of Rs. ' + payable.toLocaleString('en-US') +
@@ -765,7 +784,7 @@
   document.querySelectorAll('.btn-buy').forEach(btn => {
     btn.addEventListener('click', () => {
       const card = btn.closest('.product-card');
-      const name = card?.querySelector('h5')?.textContent || 'Product';
+      const size = card?.querySelector('.size-select')?.value || ''; const name = (card?.querySelector('h5')?.textContent || 'Product') + (size ? ' (UK ' + size + ')' : '');
       const price = Number(card?.dataset.price) || 0;
       addToCart(name, price);
       const original = btn.textContent;
@@ -1016,7 +1035,7 @@
     if (quickViewDesc) quickViewDesc.textContent = card.querySelector('.desc')?.textContent || '';
     if (quickViewPrice) quickViewPrice.textContent = 'Rs. ' + quickViewProduct.price.toLocaleString('en-US');
     if (quickViewAdd) quickViewAdd.textContent = 'Add to Cart';
-    quickViewOverlay.classList.add('open');
+    renderGallery(name); if(quickViewImg)quickViewImg.classList.remove('zoomed'); quickViewOverlay.classList.add('open');
     quickViewOverlay.setAttribute('aria-hidden', 'false');
     document.body.style.overflow = 'hidden';
     if (quickViewClose) quickViewClose.focus();
@@ -1043,6 +1062,36 @@
     quickViewAdd.textContent = 'Added ✓';
     setTimeout(() => { quickViewAdd.textContent = 'Add to Cart'; }, 1200);
   });
+
+  // Size selector, free-shipping progress, save-for-later, image gallery/zoom.
+  document.querySelectorAll('.product-card').forEach(card=>{
+    if(card.querySelector('.size-select'))return;
+    const sel=document.createElement('select');sel.className='size-select';sel.setAttribute('aria-label','Shoe size (UK)');
+    sel.innerHTML='<option value="">Select size (UK)</option>'+[6,7,8,9,10,11].map(s=>'<option value="'+s+'">UK '+s+'</option>').join('');
+    const buy=card.querySelector('.btn-buy'); if(buy)buy.before(sel);
+  });
+  function updateFreeShipping(){const FREE_SHIP_THRESHOLD=10000;const msg=document.getElementById('shipMsg'),fill=document.getElementById('shipFill');if(!msg||!fill)return;
+    const left=Math.max(0,FREE_SHIP_THRESHOLD-cartTotal);
+    msg.textContent=left===0?'🎉 You unlocked FREE shipping!':'Add Rs. '+left.toLocaleString('en-US')+' more for FREE shipping (orders over Rs. 10,000)';
+    fill.style.width=Math.min(100,cartTotal/FREE_SHIP_THRESHOLD*100)+'%';}
+  const SAVED_KEY='olla_saved_later'; let savedItems=[];
+  try{savedItems=JSON.parse(localStorage.getItem(SAVED_KEY))||[];}catch(e){savedItems=[];}
+  function persistSaved(){try{localStorage.setItem(SAVED_KEY,JSON.stringify(savedItems));}catch(e){}}
+  function renderSaved(){const wrap=document.getElementById('savedLater'),list=document.getElementById('savedItems');if(!wrap||!list)return;
+    wrap.hidden=savedItems.length===0;list.innerHTML='';
+    savedItems.forEach((item,i)=>{const row=document.createElement('div');row.className='saved-row';
+      const n=document.createElement('span');n.textContent=item.name+' × '+(item.qty||1);
+      const move=document.createElement('button');move.type='button';move.className='cart-save-later';move.textContent='Move to cart';
+      move.addEventListener('click',()=>{savedItems.splice(i,1);persistSaved();for(let k=0;k<(item.qty||1);k++)addToCart(item.name,Number(item.price)||0);renderSaved();});
+      row.append(n,move);list.appendChild(row);});}
+  function saveForLater(index){const item=cartItems[index];if(!item)return;cartItems.splice(index,1);savedItems.push(item);persistSaved();recalcCart();saveCart();renderCart();renderSaved();}
+  renderSaved(); updateFreeShipping();
+  function renderGallery(activeName){const wrap=document.getElementById('galleryThumbs');if(!wrap)return;wrap.innerHTML='';
+    document.querySelectorAll('.product-card').forEach(card=>{const img=card.querySelector('.product-img');const name=card.querySelector('h5')?.textContent||'';if(!img)return;
+      const t=document.createElement('img');t.src=img.getAttribute('src');t.alt=name;t.title=name;if(name===activeName)t.classList.add('active');
+      t.addEventListener('click',()=>{if(quickViewImg){quickViewImg.src=t.src;quickViewImg.alt=name;quickViewImg.classList.remove('zoomed');}wrap.querySelectorAll('img').forEach(x=>x.classList.toggle('active',x===t));});
+      wrap.appendChild(t);});}
+  if(quickViewImg)quickViewImg.addEventListener('click',()=>quickViewImg.classList.toggle('zoomed'));
 </script>
 </body>
 </html>
