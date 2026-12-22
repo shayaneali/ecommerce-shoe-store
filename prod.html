@@ -80,6 +80,17 @@
     .fav-toggle:hover { border-color: var(--primary); color: var(--primary); }
     .fav-toggle.active { background: var(--accent); border-color: var(--accent); color: white; }
 
+    /* On-sale filter: pill toggle next to Favourites only, plus the sale
+       badge and struck-through was-price on discounted cards */
+    .sale-toggle { padding: 8px 14px; border-radius: 50px; border: 1px solid #d1d5db; background: white; font-size: 0.9rem; cursor: pointer; }
+    .sale-toggle:hover { border-color: #dc3545; color: #dc3545; }
+    .sale-toggle.active { background: #dc3545; border-color: #dc3545; color: white; }
+    .product-card { position: relative; }
+    .sale-badge { position: absolute; top: 12px; left: 12px; z-index: 2; background: #dc3545; color: white; font-size: 0.8rem; font-weight: 700; padding: 4px 10px; border-radius: 50px; }
+    .card-body .was-price { color: var(--text-muted); font-size: 0.9rem; margin: -0.5rem 0 0.8rem; }
+    .card-body .was-price s { margin-right: 6px; }
+    .card-body .was-price .save { color: #198754; font-weight: 700; }
+
     /* List view: one product per row, image left, details right */
     #productGrid.list-view .col-md-3, #productGrid.list-view .col-sm-6 { flex: 0 0 100%; max-width: 100%; }
     #productGrid.list-view .product-card { display: flex; flex-direction: row; align-items: stretch; }
@@ -249,6 +260,7 @@
       <button type="button" id="viewListBtn" aria-pressed="false">☰ List</button>
     </div>
     <button type="button" id="favOnlyBtn" class="fav-toggle" aria-pressed="false">♥ Favourites only</button>
+    <button type="button" id="saleOnlyBtn" class="sale-toggle" aria-pressed="false">🏷️ On sale only</button>
     <label for="sortSelect">Sort by:</label>
     <select id="sortSelect" aria-label="Sort products">
       <option value="featured">Featured</option>
@@ -267,12 +279,14 @@
 
   <div class="row g-4" id="productGrid">
     <div class="col-md-3 col-sm-6">
-      <div class="card product-card h-100" data-price="4800">
+      <div class="card product-card h-100" data-price="4800" data-on-sale="true" data-was-price="6000">
+        <span class="sale-badge">Sale −20%</span>
         <img loading="lazy" src="https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=800" class="product-img" alt="Urban Sneakers">
         <div class="card-body">
           <h5>Urban Sneakers</h5>
           <p class="desc">Perfect for daily streetwear.</p>
           <p class="price">Rs. 4,800</p>
+          <p class="was-price"><s>Rs. 6,000</s><span class="save">Save Rs. 1,200</span></p>
           <button class="btn-wish" aria-pressed="false">♡ Add to Wishlist</button>
           <button class="btn-quick" type="button">🔍 Quick View</button>
           <button class="btn-buy">Buy Now</button>
@@ -306,12 +320,14 @@
       </div>
     </div>
     <div class="col-md-3 col-sm-6">
-      <div class="card product-card h-100" data-price="4200">
+      <div class="card product-card h-100" data-price="4200" data-on-sale="true" data-was-price="5600">
+        <span class="sale-badge">Sale −25%</span>
         <img loading="lazy" src="https://en-kw.sssports.com/dw/image/v2/BDVB_PRD/on/demandware.static/-/Sites-akeneo-master-catalog/default/dw2255429f/sss/SSS2/N/B/W/1/0/SSS2_NBW1080K14_B_197966138899_2.jpg?sw=400&sh=400&sm=fit" class="product-img" alt="Comfort Foam">
         <div class="card-body">
           <h5>Comfort Foam</h5>
           <p class="desc">100% comfort with memory soles.</p>
           <p class="price">Rs. 4,200</p>
+          <p class="was-price"><s>Rs. 5,600</s><span class="save">Save Rs. 1,400</span></p>
           <button class="btn-wish" aria-pressed="false">♡ Add to Wishlist</button>
           <button class="btn-quick" type="button">🔍 Quick View</button>
           <button class="btn-buy">Buy Now</button>
@@ -345,12 +361,14 @@
       </div>
     </div>
     <div class="col-md-3 col-sm-6">
-      <div class="card product-card h-100" data-price="5800">
+      <div class="card product-card h-100" data-price="5800" data-on-sale="true" data-was-price="7250">
+        <span class="sale-badge">Sale −20%</span>
         <img loading="lazy" src="https://media.hypedc.com/cdn-cgi/image/fit=scale-down,f=auto,w=2400/products/184da268-116c-457d-96c3-e76d642e5f43/ec122f34/l47450600_blk_01.jpg" class="product-img" alt="Road Runner">
         <div class="card-body">
           <h5>Road Runner</h5>
           <p class="desc">Speed engineering with grip.</p>
           <p class="price">Rs. 5,800</p>
+          <p class="was-price"><s>Rs. 7,250</s><span class="save">Save Rs. 1,450</span></p>
           <button class="btn-wish" aria-pressed="false">♡ Add to Wishlist</button>
           <button class="btn-quick" type="button">🔍 Quick View</button>
           <button class="btn-buy">Buy Now</button>
@@ -804,6 +822,7 @@
   const totalProducts = document.querySelectorAll('.product-card').length;
   let maxPrice = 8200; // highest listed price, so all products show by default
   let showFavouritesOnly = false; // restored from localStorage after the wishlist code below
+  let showSaleOnly = false; // "On sale only" toggle, session-only
   const priceInput = document.getElementById('maxPrice');
   const priceLabel = document.getElementById('maxPriceLabel');
   function applyProductFilters() {
@@ -817,7 +836,8 @@
       const name = (card.querySelector('h5')?.textContent || '').toLowerCase();
       const price = Number(card.dataset.price) || 0;
       const match = (!q || name.includes(q)) && price <= maxPrice &&
-        (!showFavouritesOnly || favNames.includes(card.querySelector('h5')?.textContent || ''));
+        (!showFavouritesOnly || favNames.includes(card.querySelector('h5')?.textContent || '')) &&
+        (!showSaleOnly || card.dataset.onSale === 'true');
       const col = card.closest('.col-md-3, .col-sm-6') || card;
       col.style.display = match ? '' : 'none';
       if (match) visible++;
@@ -831,11 +851,15 @@
     // Product count: "Showing X products" (or "X of Y" while filtering),
     // updated on every search, price or sort change.
     if (productCount) productCount.textContent =
-      showFavouritesOnly
-        ? `Showing ${visible} favourite product${visible === 1 ? '' : 's'}`
-        : visible === totalProducts
-          ? `Showing ${totalProducts} products`
-          : `Showing ${visible} of ${totalProducts} products`;
+      showFavouritesOnly && showSaleOnly
+        ? `Showing ${visible} favourite on-sale product${visible === 1 ? '' : 's'}`
+        : showFavouritesOnly
+          ? `Showing ${visible} favourite product${visible === 1 ? '' : 's'}`
+          : showSaleOnly
+            ? `Showing ${visible} on-sale product${visible === 1 ? '' : 's'}`
+            : visible === totalProducts
+              ? `Showing ${totalProducts} products`
+              : `Showing ${visible} of ${totalProducts} products`;
   }
 
   // Live product search: filters product cards by name as you type.
@@ -912,6 +936,20 @@
   let savedFavOnly = false;
   try { savedFavOnly = localStorage.getItem(FAV_ONLY_KEY) === '1'; } catch (e) {}
   if (savedFavOnly) setFavouritesOnly(true);
+
+  // "On sale only" filter: shows just the discounted products (cards with
+  // data-on-sale="true", which carry a sale badge and was-price), composing
+  // with search, max price, favourites and sort like the other filters.
+  const saleOnlyBtn = document.getElementById('saleOnlyBtn');
+  function setSaleOnly(on) {
+    showSaleOnly = on;
+    if (saleOnlyBtn) {
+      saleOnlyBtn.classList.toggle('active', on);
+      saleOnlyBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    applyProductFilters();
+  }
+  if (saleOnlyBtn) saleOnlyBtn.addEventListener('click', () => setSaleOnly(!showSaleOnly));
 
   // Sort by price or name: reorders the product cards using their
   // data-price attributes or their displayed names. Sorting only reorders
