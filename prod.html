@@ -272,6 +272,8 @@
   </div>
 
   <div class="price-row">
+    <label for="minPrice">Min price: <output id="minPriceLabel">Rs. 3,900</output></label>
+    <input type="range" id="minPrice" min="3900" max="8200" step="100" value="3900" aria-label="Minimum price" />
     <label for="maxPrice">Max price: <output id="maxPriceLabel">Rs. 8,200</output></label>
     <input type="range" id="maxPrice" min="3900" max="8200" step="100" value="8200" aria-label="Maximum price" />
     <button type="button" id="resetPrice" class="price-reset">Reset</button>
@@ -812,17 +814,20 @@
   });
   renderCart();
 
-  // Max-price filter + live search work together: a product card shows only
-  // when its name matches the search text AND its data-price is at or below
-  // the chosen max price. Sorting only reorders cards, so it composes
-  // with both filters.
+  // Price-range filter + live search work together: a product card shows
+  // only when its name matches the search text AND its data-price sits
+  // between the chosen min and max prices (inclusive). Sorting only
+  // reorders cards, so it composes with both filters.
   const searchInput = document.getElementById('productSearch');
   const noResults = document.getElementById('noResults');
   const productCount = document.getElementById('productCount');
   const totalProducts = document.querySelectorAll('.product-card').length;
+  let minPrice = 3900; // lowest listed price, so all products show by default
   let maxPrice = 8200; // highest listed price, so all products show by default
   let showFavouritesOnly = false; // restored from localStorage after the wishlist code below
   let showSaleOnly = false; // "On sale only" toggle, session-only
+  const minPriceInput = document.getElementById('minPrice');
+  const minPriceLabel = document.getElementById('minPriceLabel');
   const priceInput = document.getElementById('maxPrice');
   const priceLabel = document.getElementById('maxPriceLabel');
   function applyProductFilters() {
@@ -835,7 +840,7 @@
     document.querySelectorAll('.product-card').forEach(card => {
       const name = (card.querySelector('h5')?.textContent || '').toLowerCase();
       const price = Number(card.dataset.price) || 0;
-      const match = (!q || name.includes(q)) && price <= maxPrice &&
+      const match = (!q || name.includes(q)) && price >= minPrice && price <= maxPrice &&
         (!showFavouritesOnly || favNames.includes(card.querySelector('h5')?.textContent || '')) &&
         (!showSaleOnly || card.dataset.onSale === 'true');
       const col = card.closest('.col-md-3, .col-sm-6') || card;
@@ -867,20 +872,37 @@
     searchInput.addEventListener('input', applyProductFilters);
   }
 
-  // Max-price slider: hides product cards above the chosen price.
+  // Price-range sliders: hide product cards outside the chosen range.
+  // The two ends clamp against each other, so min can never pass max
+  // (dragging one past the other pulls the other along with it).
+  function syncPriceRange() {
+    if (minPriceInput) minPriceInput.value = String(minPrice);
+    if (priceInput) priceInput.value = String(maxPrice);
+    if (minPriceLabel) minPriceLabel.textContent = 'Rs. ' + minPrice.toLocaleString('en-US');
+    if (priceLabel) priceLabel.textContent = 'Rs. ' + maxPrice.toLocaleString('en-US');
+  }
+  if (minPriceInput) {
+    minPriceInput.addEventListener('input', () => {
+      minPrice = Number(minPriceInput.value) || 3900;
+      if (minPrice > maxPrice) maxPrice = minPrice;
+      syncPriceRange();
+      applyProductFilters();
+    });
+  }
   if (priceInput) {
     priceInput.addEventListener('input', () => {
       maxPrice = Number(priceInput.value) || 8200;
-      if (priceLabel) priceLabel.textContent = 'Rs. ' + maxPrice.toLocaleString('en-US');
+      if (maxPrice < minPrice) minPrice = maxPrice;
+      syncPriceRange();
       applyProductFilters();
     });
   }
   const resetPriceBtn = document.getElementById('resetPrice');
-  if (resetPriceBtn && priceInput) {
+  if (resetPriceBtn && priceInput && minPriceInput) {
     resetPriceBtn.addEventListener('click', () => {
-      priceInput.value = '8200';
+      minPrice = 3900;
       maxPrice = 8200;
-      if (priceLabel) priceLabel.textContent = 'Rs. 8,200';
+      syncPriceRange();
       applyProductFilters();
     });
   }
@@ -919,7 +941,7 @@
   renderWishlist();
 
   // "Favourites only" filter view: shows just the wishlisted products,
-  // composing with search, max price and sort like the other filters.
+  // composing with search, price range and sort like the other filters.
   // The choice persists in localStorage and is restored on page load.
   const FAV_ONLY_KEY = 'olla_favourites_only';
   const favOnlyBtn = document.getElementById('favOnlyBtn');
@@ -939,7 +961,7 @@
 
   // "On sale only" filter: shows just the discounted products (cards with
   // data-on-sale="true", which carry a sale badge and was-price), composing
-  // with search, max price, favourites and sort like the other filters.
+  // with search, price range, favourites and sort like the other filters.
   const saleOnlyBtn = document.getElementById('saleOnlyBtn');
   function setSaleOnly(on) {
     showSaleOnly = on;
@@ -953,7 +975,7 @@
 
   // Sort by price or name: reorders the product cards using their
   // data-price attributes or their displayed names. Sorting only reorders
-  // cards, so it composes with the search and max-price filter.
+  // cards, so it composes with the search and price-range filter.
   const sortSelect = document.getElementById('sortSelect');
   const productGrid = document.getElementById('productGrid');
   const featuredOrder = productGrid ? Array.from(productGrid.children) : [];
