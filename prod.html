@@ -196,6 +196,28 @@
     .recent-card h5 { font-weight: 700; font-size: 0.95rem; margin-bottom: 0.25rem; }
     .recent-card .price { color: var(--accent); font-weight: 700; font-size: 0.95rem; margin: 0; }
 
+    /* Compare products: a Compare toggle on each card; picking two shows
+       them side by side in a table below the grid */
+    .btn-compare { border-radius: 50px; font-weight: 600; background: transparent; color: var(--dark); border: 2px dashed #d1d5db; padding: 7px 0; width: 100%; transition: 0.2s; cursor: pointer; margin-bottom: 0.6rem; }
+    .btn-compare:hover { border-color: var(--primary); color: var(--primary); }
+    .btn-compare.active { background: var(--primary); border: 2px solid var(--primary); color: white; }
+    .compare-section { margin-top: 4rem; }
+    .compare-hint { text-align: center; color: var(--text-muted); margin-top: 0.75rem; }
+    .compare-table-wrap { overflow-x: auto; margin-top: 1.5rem; }
+    .compare-table { width: 100%; border-collapse: collapse; background: var(--card-bg); border-radius: 16px; overflow: hidden; box-shadow: 0 2px 12px rgba(0,0,0,0.07); }
+    .compare-table th, .compare-table td { padding: 0.9rem 1.1rem; text-align: left; vertical-align: top; border-bottom: 1px solid #e5e7eb; width: 40%; }
+    .compare-table th:first-child, .compare-table td:first-child { width: 20%; color: var(--text-muted); font-weight: 600; }
+    .compare-table tr:last-child th, .compare-table tr:last-child td { border-bottom: none; }
+    .compare-img { width: 100%; max-width: 260px; height: 160px; object-fit: cover; border-radius: 12px; display: block; }
+    .compare-name { font-weight: 700; font-size: 1.1rem; }
+    .compare-price { color: var(--accent); font-weight: 700; font-size: 1.1rem; }
+    .compare-lower { color: #198754; font-weight: 700; font-size: 0.85rem; }
+    .compare-remove { background: none; border: 1px solid #d1d5db; border-radius: 50px; padding: 4px 12px; font-size: 0.85rem; cursor: pointer; color: var(--text-muted); margin-top: 0.5rem; }
+    .compare-remove:hover { border-color: #dc3545; color: #dc3545; }
+    .compare-clear { display: block; margin: 1rem auto 0; padding: 8px 20px; border-radius: 50px; border: 1px solid #d1d5db; background: white; font-size: 0.9rem; cursor: pointer; }
+    .compare-clear:hover { border-color: #dc3545; color: #dc3545; }
+    .compare-verdict { text-align: center; font-weight: 700; margin-top: 1rem; }
+
     footer { background: var(--primary); color: white; padding: 2.5rem 0 1.5rem; margin-top: 5rem; }
     .footer-brand { font-family: 'Bebas Neue', sans-serif; font-size: 1.8rem; letter-spacing: 3px; }
     .footer-links a { color: rgba(255,255,255,0.75); text-decoration: none; font-size: 0.9rem; display: block; margin-bottom: 0.4rem; transition: color 0.2s; }
@@ -391,6 +413,17 @@
       </div>
     </div>
   </div>
+
+  <!-- Compare products: filled in by the script below when products are
+       picked with their Compare buttons; hidden until one is picked -->
+  <section class="compare-section" id="compareSection" style="display:none;" aria-label="Compare products">
+    <p class="section-tag text-center">Side By Side</p>
+    <h3 class="section-title text-center" style="font-size:2rem;">Compare Products</h3>
+    <p class="compare-hint" id="compareHint" role="status" aria-live="polite"></p>
+    <div class="compare-table-wrap" id="compareTableWrap"></div>
+    <p class="compare-verdict" id="compareVerdict"></p>
+    <button type="button" class="compare-clear" id="compareClear">Clear comparison</button>
+  </section>
 
   <!-- Recently viewed products: filled in from localStorage by the script below -->
   <section class="recently-viewed" id="recentlyViewed" style="display:none;" aria-label="Recently viewed products">
@@ -1152,6 +1185,125 @@
       t.addEventListener('click',()=>{if(quickViewImg){quickViewImg.src=t.src;quickViewImg.alt=name;quickViewImg.classList.remove('zoomed');}wrap.querySelectorAll('img').forEach(x=>x.classList.toggle('active',x===t));});
       wrap.appendChild(t);});}
   if(quickViewImg)quickViewImg.addEventListener('click',()=>quickViewImg.classList.toggle('zoomed'));
+
+  // Compare products: each card gets a Compare toggle. Picking two
+  // products shows them side by side (image, price, sale saving,
+  // description and available sizes) in the section below the grid,
+  // with the lower price marked. Picking a third product replaces the
+  // first pick. The picks persist in localStorage by product name.
+  const COMPARE_KEY = 'olla_compare';
+  let compareNames = [];
+  try { compareNames = JSON.parse(localStorage.getItem(COMPARE_KEY)) || []; } catch (e) { compareNames = []; }
+  if (!Array.isArray(compareNames)) compareNames = [];
+  const compareSection = document.getElementById('compareSection');
+  const compareHint = document.getElementById('compareHint');
+  const compareTableWrap = document.getElementById('compareTableWrap');
+  const compareVerdict = document.getElementById('compareVerdict');
+  function cardByName(name) {
+    return Array.from(document.querySelectorAll('.product-card')).find(c =>
+      (c.querySelector('h5')?.textContent || '') === name) || null;
+  }
+  function compareData(card) {
+    const sizeSel = card.querySelector('.size-select');
+    const sizes = sizeSel
+      ? Array.from(sizeSel.options).map(o => o.value).filter(Boolean).map(s => 'UK ' + s)
+      : [];
+    return {
+      name: card.querySelector('h5')?.textContent || 'Product',
+      desc: card.querySelector('.desc')?.textContent || '',
+      img: card.querySelector('.product-img')?.getAttribute('src') || '',
+      price: Number(card.dataset.price) || 0,
+      wasPrice: Number(card.dataset.wasPrice) || 0,
+      onSale: card.dataset.onSale === 'true',
+      sizes,
+      selectedSize: sizeSel && sizeSel.value ? 'UK ' + sizeSel.value : ''
+    };
+  }
+  function renderCompare() {
+    // Drop picks whose product no longer exists, cap at two.
+    compareNames = compareNames.filter(n => cardByName(n)).slice(0, 2);
+    try { localStorage.setItem(COMPARE_KEY, JSON.stringify(compareNames)); } catch (e) {}
+    document.querySelectorAll('.btn-compare').forEach(btn => {
+      const name = btn.closest('.product-card')?.querySelector('h5')?.textContent || '';
+      const active = compareNames.includes(name);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+      btn.textContent = active ? '✓ Comparing' : '⇄ Compare';
+    });
+    if (!compareSection) return;
+    if (!compareNames.length) {
+      compareSection.style.display = 'none';
+      if (compareTableWrap) compareTableWrap.innerHTML = '';
+      if (compareVerdict) compareVerdict.textContent = '';
+      return;
+    }
+    compareSection.style.display = '';
+    const items = compareNames.map(n => compareData(cardByName(n)));
+    if (compareHint) compareHint.textContent = items.length === 1
+      ? 'Pick one more product with its Compare button to see them side by side.'
+      : 'Comparing ' + items[0].name + ' vs ' + items[1].name + ' — picking another product replaces the first pick.';
+    const rs = n => 'Rs. ' + n.toLocaleString('en-US');
+    const lower = items.length === 2 && items[0].price !== items[1].price
+      ? (items[0].price < items[1].price ? 0 : 1) : -1;
+    const cell = (label, values) =>
+      '<tr><th scope="row">' + label + '</th>' + values.map(v => '<td>' + v + '</td>').join('') + '</tr>';
+    if (compareTableWrap) compareTableWrap.innerHTML =
+      '<table class="compare-table"><tbody>' +
+      cell('', items.map(p =>
+        '<img loading="lazy" class="compare-img" src="' + escAttr(p.img) + '" alt="' + escAttr(p.name) + '">' +
+        '<div class="compare-name">' + escAttr(p.name) + '</div>' +
+        '<button type="button" class="compare-remove" data-name="' + escAttr(p.name) + '">✕ Remove</button>')) +
+      cell('Price', items.map((p, i) =>
+        '<span class="compare-price">' + rs(p.price) + '</span>' +
+        (i === lower ? ' <span class="compare-lower">Lower price</span>' : ''))) +
+      cell('Sale', items.map(p => p.onSale && p.wasPrice > p.price
+        ? 'On sale — was <s>' + rs(p.wasPrice) + '</s>, save ' + rs(p.wasPrice - p.price)
+        : 'Regular price')) +
+      cell('Details', items.map(p => escAttr(p.desc))) +
+      cell('Sizes', items.map(p =>
+        (p.sizes.length ? p.sizes.join(', ') : '—') +
+        (p.selectedSize ? '<br>Selected: ' + escAttr(p.selectedSize) : ''))) +
+      '</tbody></table>';
+    if (compareVerdict) compareVerdict.textContent = items.length < 2 ? ''
+      : lower === -1
+        ? 'Both products cost the same (' + rs(items[0].price) + ').'
+        : items[lower].name + ' is ' + rs(Math.abs(items[0].price - items[1].price)) + ' cheaper.';
+  }
+  document.querySelectorAll('.product-card').forEach(card => {
+    if (card.querySelector('.btn-compare')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-compare';
+    btn.setAttribute('aria-pressed', 'false');
+    btn.textContent = '⇄ Compare';
+    const quick = card.querySelector('.btn-quick');
+    if (quick) quick.after(btn); else card.querySelector('.card-body')?.appendChild(btn);
+    btn.addEventListener('click', () => {
+      const name = card.querySelector('h5')?.textContent || '';
+      if (!name) return;
+      if (compareNames.includes(name)) {
+        compareNames = compareNames.filter(n => n !== name);
+      } else {
+        compareNames.push(name);
+        if (compareNames.length > 2) compareNames.shift(); // third pick replaces the first
+      }
+      renderCompare();
+      if (compareNames.length === 2 && compareSection) {
+        compareSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  });
+  if (compareTableWrap) compareTableWrap.addEventListener('click', e => {
+    const remove = e.target.closest('.compare-remove');
+    if (!remove) return;
+    compareNames = compareNames.filter(n => n !== remove.dataset.name);
+    renderCompare();
+  });
+  document.getElementById('compareClear')?.addEventListener('click', () => {
+    compareNames = [];
+    renderCompare();
+  });
+  renderCompare();
 </script>
 </body>
 </html>
