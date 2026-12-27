@@ -168,6 +168,16 @@
     .checkout-confirm { text-align: center; padding: 2rem 1.25rem; }
     .checkout-confirm h5 { margin-bottom: 0.5rem; }
     .checkout-confirm p { color: var(--text-muted); margin-bottom: 1rem; }
+    /* Order history: button in the cart footer, and the orders list
+       view that replaces the cart list inside the panel */
+    .orders-btn { width: 100%; border: 1px solid #d1d5db; border-radius: 6px; background: white; color: var(--dark); padding: 0.55rem; font-size: 0.95rem; font-weight: 600; cursor: pointer; margin-top: 0.6rem; }
+    .orders-btn:hover { border-color: var(--primary); color: var(--primary); }
+    .order-card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 0.75rem 0.9rem; margin-bottom: 0.75rem; }
+    .order-card-head { display: flex; justify-content: space-between; gap: 10px; font-size: 0.9rem; margin-bottom: 0.4rem; }
+    .order-card-head strong { color: var(--primary); }
+    .order-card-date { color: var(--text-muted); white-space: nowrap; }
+    .order-card-total { display: flex; justify-content: space-between; gap: 10px; padding-top: 0.4rem; margin-top: 0.2rem; border-top: 1px solid #f0f0f0; font-weight: 700; }
+    .orders-empty { color: var(--text-muted); text-align: center; padding: 2rem 0; }
 
     /* Back-to-top button: fixed bottom-right, hidden until the user scrolls down */
     .back-to-top { position: fixed; right: 24px; bottom: 24px; width: 48px; height: 48px; border-radius: 50%; border: none; background: var(--primary); color: white; font-size: 1.4rem; line-height: 1; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,0.25); opacity: 0; visibility: hidden; transition: opacity 0.3s, visibility 0.3s; z-index: 1000; }
@@ -451,6 +461,7 @@
     <div class="cart-total-row"><span>Tax (5%)</span><strong id="cartTax">Rs. 0</strong></div>
     <div class="cart-total-row"><span>Total (with tax)</span><strong id="cartPanelTotal">Rs. 0</strong></div>
     <button type="button" id="checkoutBtn" class="checkout-btn">Checkout</button>
+    <button type="button" id="ordersBtn" class="orders-btn">View order history</button>
     <button type="button" id="clearCartBtn" class="clear-cart-btn">Clear cart</button>
   </div>
 
@@ -481,6 +492,17 @@
     <h5>✓ Order placed!</h5>
     <p id="confirmText"></p>
     <button type="button" id="confirmContinue" class="checkout-place">Continue shopping</button>
+  </div>
+
+  <!-- Order history: completed checkout orders, newest first, saved
+       in localStorage so they survive reloads -->
+  <div id="ordersView" class="checkout-view" hidden>
+    <h5>Order History</h5>
+    <div id="ordersList"></div>
+    <div class="checkout-actions">
+      <button type="button" id="ordersBack" class="checkout-back">← Back to cart</button>
+      <button type="button" id="ordersClear" class="checkout-back">Clear history</button>
+    </div>
   </div>
 </aside>
 
@@ -745,6 +767,18 @@
   const checkoutConfirm = document.getElementById('checkoutConfirm');
   const confirmText = document.getElementById('confirmText');
   const confirmContinueBtn = document.getElementById('confirmContinue');
+  const ordersBtn = document.getElementById('ordersBtn');
+  const ordersView = document.getElementById('ordersView');
+  const ordersList = document.getElementById('ordersList');
+  const ordersBackBtn = document.getElementById('ordersBack');
+  const ordersClearBtn = document.getElementById('ordersClear');
+  // Order history: every completed checkout order is saved here
+  // (newest first, capped at 20) so it can be viewed later. The
+  // delivery address is deliberately not stored.
+  const ORDERS_KEY = 'olla_order_history';
+  let orderHistory = [];
+  try { orderHistory = JSON.parse(localStorage.getItem(ORDERS_KEY)) || []; } catch (e) { orderHistory = []; }
+  if (!Array.isArray(orderHistory)) orderHistory = [];
   const cartDiscountWrap = document.querySelector('.cart-discount');
   const cartFooter = document.querySelector('.cart-panel-footer');
   let checkoutOpen = false;
@@ -768,13 +802,67 @@
     if (checkoutTotal) checkoutTotal.textContent = 'Rs. ' + payable.toLocaleString('en-US');
     const cTax=document.getElementById('checkoutTax'); if(cTax)cTax.textContent='Rs. '+taxAmount().toLocaleString('en-US');
   }
-  function setCheckoutVisible(showSummary, showConfirm) {
-    if (cartItemsEl) cartItemsEl.hidden = showSummary || showConfirm;
-    if (cartDiscountWrap) cartDiscountWrap.hidden = showSummary || showConfirm;
-    if (discountMsg) discountMsg.hidden = showSummary || showConfirm;
-    if (cartFooter) cartFooter.hidden = showSummary || showConfirm;
+  function setCheckoutVisible(showSummary, showConfirm, showOrders) {
+    const subView = showSummary || showConfirm || showOrders;
+    if (cartItemsEl) cartItemsEl.hidden = subView;
+    if (cartDiscountWrap) cartDiscountWrap.hidden = subView;
+    if (discountMsg) discountMsg.hidden = subView;
+    if (cartFooter) cartFooter.hidden = subView;
     if (checkoutView) checkoutView.hidden = !showSummary;
     if (checkoutConfirm) checkoutConfirm.hidden = !showConfirm;
+    if (ordersView) ordersView.hidden = !showOrders;
+  }
+  function renderOrders() {
+    if (!ordersList) return;
+    ordersList.innerHTML = '';
+    if (ordersClearBtn) ordersClearBtn.hidden = orderHistory.length === 0;
+    if (orderHistory.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'orders-empty';
+      empty.textContent = 'No orders yet. Completed checkout orders will appear here.';
+      ordersList.appendChild(empty);
+      return;
+    }
+    orderHistory.forEach(order => {
+      const card = document.createElement('div');
+      card.className = 'order-card';
+      const head = document.createElement('div');
+      head.className = 'order-card-head';
+      const idEl = document.createElement('strong');
+      idEl.textContent = order.id || 'Order';
+      const dateEl = document.createElement('span');
+      dateEl.className = 'order-card-date';
+      const when = order.date ? new Date(order.date) : null;
+      dateEl.textContent = when && !Number.isNaN(when.getTime())
+        ? when.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+        : '';
+      head.append(idEl, dateEl);
+      card.appendChild(head);
+      (order.items || []).forEach(item => {
+        const row = document.createElement('div');
+        row.className = 'checkout-summary-row';
+        const name = document.createElement('span');
+        name.textContent = item.name + ' × ' + (item.qty || 1);
+        const line = document.createElement('span');
+        line.textContent = 'Rs. ' + ((Number(item.price) || 0) * (item.qty || 1)).toLocaleString('en-US');
+        row.append(name, line);
+        card.appendChild(row);
+      });
+      const totalRow = document.createElement('div');
+      totalRow.className = 'order-card-total';
+      const totalLabel = document.createElement('span');
+      totalLabel.textContent = 'Total paid';
+      const totalValue = document.createElement('span');
+      totalValue.textContent = 'Rs. ' + (Number(order.total) || 0).toLocaleString('en-US');
+      totalRow.append(totalLabel, totalValue);
+      card.appendChild(totalRow);
+      ordersList.appendChild(card);
+    });
+  }
+  function showOrders() {
+    checkoutOpen = false;
+    renderOrders();
+    setCheckoutVisible(false, false, true);
   }
   function showCheckout() {
     if (cartItems.length === 0) return;
@@ -802,9 +890,24 @@
     if (error) return;
     const payable = payableWithTax();
     checkoutOpen = false;
+    // Save the completed order to the order history before the cart
+    // is emptied below, so it stays viewable after checkout.
+    const order = {
+      id: 'ORD-' + Date.now().toString(36).toUpperCase(),
+      date: new Date().toISOString(),
+      name: name,
+      items: cartItems.map(item => ({ name: item.name, price: Number(item.price) || 0, qty: item.qty || 1 })),
+      subtotal: cartTotal,
+      discount: discountAmount(),
+      tax: taxAmount(),
+      total: payable
+    };
+    orderHistory.unshift(order);
+    orderHistory = orderHistory.slice(0, 20);
+    try { localStorage.setItem(ORDERS_KEY, JSON.stringify(orderHistory)); } catch (e) {}
     if (confirmText) confirmText.textContent =
-      'Thank you, ' + name + '! Your order of Rs. ' + payable.toLocaleString('en-US') +
-      ' has been placed. We will deliver it to the address you gave.';
+      'Thank you, ' + name + '! Your order ' + order.id + ' of Rs. ' + payable.toLocaleString('en-US') +
+      ' has been placed and saved to your order history. We will deliver it to the address you gave.';
     setCheckoutVisible(false, true);
     // The order is confirmed, so the cart is emptied (discount included).
     cartItems = [];
@@ -822,6 +925,15 @@
   if (confirmContinueBtn) confirmContinueBtn.addEventListener('click', () => {
     showCartView();
     setCartPanel(false);
+  });
+  if (ordersBtn) ordersBtn.addEventListener('click', showOrders);
+  if (ordersBackBtn) ordersBackBtn.addEventListener('click', showCartView);
+  if (ordersClearBtn) ordersClearBtn.addEventListener('click', () => {
+    if (orderHistory.length === 0) return;
+    if (!window.confirm('Clear your order history? This removes all ' + orderHistory.length + ' saved order' + (orderHistory.length === 1 ? '' : 's') + '.')) return;
+    orderHistory = [];
+    try { localStorage.removeItem(ORDERS_KEY); } catch (e) {}
+    renderOrders();
   });
   // Shared add-to-cart step used by both Buy Now and the quick-view modal:
   // adding a product already in the cart raises its quantity instead of
